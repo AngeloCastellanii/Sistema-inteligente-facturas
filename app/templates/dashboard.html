@@ -1,0 +1,353 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Sistema Inteligente de Facturas</title>
+    <link rel="stylesheet" href="/static/css/dashboard.css" />
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+</head>
+<body>
+    <div class="layout">
+        <section class="hero">
+            <div>
+                <div class="badge">
+                    <span>🧠</span>
+                    Motor inteligente de facturas
+                </div>
+                <h1>Gestión elegante de facturas</h1>
+                <p>
+                    Carga archivos PDF o imágenes, deja que el sistema extraiga los datos importantes
+                    y autoriza cada factura con un clic. Todo en español claro, sin tecnicismos.
+                </p>
+            </div>
+            <div class="hero-actions">
+                <button class="btn btn-primary" onclick="scrollToSection('upload-card')">
+                    🚀 Subir nueva factura
+                </button>
+                <button class="btn btn-outline" onclick="refreshDashboard()">
+                    🔄 Actualizar vista
+                </button>
+            </div>
+        </section>
+
+        <div class="grid">
+            <section class="card" id="upload-card">
+                <div class="section-title">
+                    <div>
+                        <h2>Ingresar factura</h2>
+                        <p>Solo necesitas el archivo y el correo del aprobador.</p>
+                    </div>
+                    <span class="info-chip">Formatos PDF / JPG / PNG</span>
+                </div>
+
+                <form id="upload-form" class="form-grid">
+                    <div>
+                        <label for="recipient">Email del aprobador *</label>
+                        <input type="email" id="recipient" name="recipient" placeholder="ejemplo@empresa.com" required />
+                    </div>
+
+                    <div>
+                        <label for="invoice-file">Archivo de factura *</label>
+                        <input type="file" id="invoice-file" name="file" accept=".pdf,.png,.jpg,.jpeg" required />
+                    </div>
+
+                    <button type="submit" class="btn btn-primary" style="width:max-content;">
+                        📤 Procesar factura
+                    </button>
+                </form>
+            </section>
+
+            <section class="card">
+                <div class="section-title">
+                    <div>
+                        <h2>Estado general</h2>
+                        <p>Visión rápida de las facturas activas.</p>
+                    </div>
+                    <select id="status-filter">
+                        <option value="">Todas</option>
+                        <option value="EN_PROCESO">En proceso</option>
+                        <option value="APROBADO">Aprobadas</option>
+                        <option value="RECHAZADO">Rechazadas</option>
+                    </select>
+                </div>
+
+                <div class="metrics">
+                    <div class="metric-card">
+                        <div class="metric-label">Total registradas</div>
+                        <div class="metric-value" id="metric-total">0</div>
+                    </div>
+                    <div class="metric-card">
+                        <div class="metric-label">Pendientes</div>
+                        <div class="metric-value" id="metric-pending">0</div>
+                    </div>
+                    <div class="metric-card">
+                        <div class="metric-label">Aprobadas</div>
+                        <div class="metric-value" id="metric-approved">0</div>
+                    </div>
+                    <div class="metric-card">
+                        <div class="metric-label">Rechazadas</div>
+                        <div class="metric-value" id="metric-rejected">0</div>
+                    </div>
+                </div>
+
+                <p class="muted" style="margin-top: 0;">
+                    Tip: filtra por estado para concentrarte solo en lo importante.
+                </p>
+            </section>
+        </div>
+
+        <section class="card" style="margin-top: 24px;">
+            <div class="section-title">
+                <div>
+                    <h2>Historial reciente</h2>
+                    <p>Resumen claro de las últimas facturas procesadas.</p>
+                </div>
+                <div class="actions">
+                    <button class="btn btn-outline" onclick="refreshDashboard()">Actualizar</button>
+                </div>
+            </div>
+
+            <div id="invoices-container">
+                <div class="empty-state">
+                    <p>Sube una factura para comenzar ✨</p>
+                </div>
+            </div>
+        </section>
+    </div>
+
+    <div class="toast" id="toast">
+        <span id="toast-message">Mensaje del sistema</span>
+    </div>
+
+    <div class="modal" id="details-modal">
+        <div class="modal-content">
+            <h3>Detalle de factura</h3>
+            <div id="modal-content"></div>
+            <div class="modal-actions">
+                <button class="btn btn-outline" onclick="toggleModal(false)">Cerrar</button>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        const API_BASE = "{{ api_base }}";
+
+        const toast = document.getElementById("toast");
+        const invoicesContainer = document.getElementById("invoices-container");
+        const statusFilter = document.getElementById("status-filter");
+
+        function showToast(message, isError = false) {
+            toast.textContent = message;
+            toast.style.borderLeftColor = isError ? "var(--danger)" : "var(--primary)";
+            toast.classList.add("show");
+            setTimeout(() => toast.classList.remove("show"), 3500);
+        }
+
+        function toggleModal(show, contentHtml = "") {
+            const modal = document.getElementById("details-modal");
+            const container = document.getElementById("modal-content");
+            if (show) {
+                container.innerHTML = contentHtml;
+                modal.classList.add("show");
+            } else {
+                modal.classList.remove("show");
+            }
+        }
+
+        async function fetchInvoices(limit = 20) {
+            const params = new URLSearchParams({ limit });
+            const statusValue = statusFilter.value;
+            if (statusValue) params.append("status", statusValue);
+
+            const response = await fetch(`${API_BASE}/invoices?${params.toString()}`);
+            if (!response.ok) throw new Error("No fue posible obtener las facturas");
+            return response.json();
+        }
+
+        function renderInvoices(invoices) {
+            if (!invoices.length) {
+                invoicesContainer.innerHTML = `<div class="empty-state">
+                    <p>No se encontraron facturas con este filtro.</p>
+                </div>`;
+                return;
+            }
+
+            const rows = invoices.map((invoice) => {
+                const statusClass = invoice.status === "APROBADO"
+                    ? "aprobado"
+                    : invoice.status === "RECHAZADO"
+                        ? "rechazado"
+                        : "en-proceso";
+
+                const amount = invoice.total_amount
+                    ? `$${invoice.total_amount.toFixed(2)}`
+                    : "No registrado";
+
+                return `
+                    <tr>
+                        <td>
+                            <strong>${invoice.invoice_number || "Sin número"}</strong>
+                            <div class="muted">${invoice.provider_name || "Proveedor no identificado"}</div>
+                        </td>
+                        <td>${invoice.issue_date || "—"}</td>
+                        <td>${amount}</td>
+                        <td>
+                            <span class="status-pill ${statusClass}">
+                                ${invoice.status.replace("_", " ")}
+                            </span>
+                        </td>
+                        <td>
+                            <div class="actions">
+                                <button class="link-btn" onclick='showInvoice(${JSON.stringify(invoice)})'>
+                                    Ver detalle
+                                </button>
+                                ${invoice.status === "EN_PROCESO" ? `
+                                    <button class="link-btn" onclick="approveInvoice(${invoice.id})">Aprobar</button>
+                                    <button class="link-btn" onclick="promptReject(${invoice.id})">Rechazar</button>
+                                ` : ""}
+                            </div>
+                        </td>
+                    </tr>
+                `;
+            }).join("");
+
+            invoicesContainer.innerHTML = `
+                <div class="table-wrapper">
+                    <table>
+                        <thead>
+                            <tr>
+                                <th>Factura</th>
+                                <th>Emisión</th>
+                                <th>Monto</th>
+                                <th>Estado</th>
+                                <th style="min-width: 220px;">Acciones</th>
+                            </tr>
+                        </thead>
+                        <tbody>${rows}</tbody>
+                    </table>
+                </div>
+            `;
+        }
+
+        function showInvoice(invoice) {
+            const fields = [
+                ["Proveedor", invoice.provider_name || "No detectado"],
+                ["Número de factura", invoice.invoice_number || "No detectado"],
+                ["Fecha de emisión", invoice.issue_date || "No detectado"],
+                ["Monto total", invoice.total_amount ? `$${invoice.total_amount.toFixed(2)}` : "No detectado"],
+                ["Impuestos", invoice.taxes ? `$${invoice.taxes.toFixed(2)}` : "No detectado"],
+                ["Vencimiento", invoice.due_date || "No detectado"],
+                ["Estado", invoice.status],
+                ["Motivo de rechazo", invoice.rejection_reason || "—"],
+            ];
+
+            const html = `
+                <div class="form-grid">
+                    ${fields.map(([label, value]) => `
+                        <div>
+                            <label>${label}</label>
+                            <div>${value}</div>
+                        </div>
+                    `).join("")}
+                </div>
+            `;
+
+            toggleModal(true, html);
+        }
+
+        async function approveInvoice(id) {
+            const response = await fetch(`${API_BASE}/invoices/${id}/approve`);
+            if (!response.ok) {
+                showToast("No se pudo aprobar la factura", true);
+                return;
+            }
+            showToast("Factura aprobada correctamente ✅");
+            await refreshDashboard();
+        }
+
+        async function promptReject(id) {
+            const reason = prompt("¿Por qué deseas rechazar la factura?");
+            if (!reason) return;
+
+            const response = await fetch(`${API_BASE}/invoices/${id}/reject-json`, {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ reason }),
+            });
+
+            if (!response.ok) {
+                showToast("No se pudo rechazar la factura", true);
+                return;
+            }
+
+            showToast("Factura rechazada");
+            await refreshDashboard();
+        }
+
+        async function refreshDashboard() {
+            try {
+                const invoices = await fetchInvoices();
+                renderInvoices(invoices);
+                updateMetrics(invoices);
+            } catch (error) {
+                showToast(error.message, true);
+            }
+        }
+
+        function updateMetrics(invoices) {
+            document.getElementById("metric-total").textContent = invoices.length;
+            document.getElementById("metric-pending").textContent = invoices.filter(i => i.status === "EN_PROCESO").length;
+            document.getElementById("metric-approved").textContent = invoices.filter(i => i.status === "APROBADO").length;
+            document.getElementById("metric-rejected").textContent = invoices.filter(i => i.status === "RECHAZADO").length;
+        }
+
+        document.getElementById("upload-form").addEventListener("submit", async (event) => {
+            event.preventDefault();
+            const form = event.target;
+            const recipient = form.recipient.value.trim();
+            const file = document.getElementById("invoice-file").files[0];
+
+            if (!recipient || !file) {
+                showToast("Completa todos los campos obligatorios", true);
+                return;
+            }
+
+            const formData = new FormData();
+            formData.append("recipient_email", recipient);
+            formData.append("file", file);
+
+            try {
+                const response = await fetch(`${API_BASE}/upload?recipient_email=${encodeURIComponent(recipient)}`, {
+                    method: "POST",
+                    body: formData,
+                });
+
+                if (!response.ok) {
+                    const error = await response.json();
+                    throw new Error(error.detail || "No fue posible procesar la factura");
+                }
+
+                showToast("Factura ingresada correctamente ✨");
+                form.reset();
+                await refreshDashboard();
+            } catch (error) {
+                showToast(error.message, true);
+            }
+        });
+
+        statusFilter.addEventListener("change", refreshDashboard);
+        window.addEventListener("load", refreshDashboard);
+        window.addEventListener("keydown", (e) => {
+            if (e.key === "Escape") toggleModal(false);
+        });
+
+        function scrollToSection(id) {
+            document.getElementById(id)?.scrollIntoView({ behavior: "smooth" });
+        }
+    </script>
+</body>
+</html>
+

@@ -1,0 +1,16 @@
+fastapi
+uvicorn[standard]
+sqlalchemy
+aiosqlite
+pydantic
+pydantic-settings
+python-dotenv
+pytesseract
+pdf2image
+Pillow
+aiofiles
+python-multipart
+fastapi-mail
+jinja2
+email-validator
+
